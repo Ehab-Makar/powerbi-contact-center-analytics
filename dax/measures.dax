@@ -1,0 +1,107 @@
+-- =============================================================
+-- Contact Center Analytics - DAX measure library
+-- Create an empty table "_Measures" (Enter Data) and add these
+-- measures to it. Time intelligence requires the Date table from
+-- powerquery/02_Date.pq marked as a date table.
+-- =============================================================
+
+-- ---------- Volumes ----------
+Calls Offered   = SUM ( fact_queue_interval[calls_offered] )
+Calls Handled   = SUM ( fact_queue_interval[calls_handled] )
+Calls Abandoned = SUM ( fact_queue_interval[calls_abandoned] )
+Handled Within SL = SUM ( fact_queue_interval[handled_within_sl] )
+
+-- ---------- Core KPIs (DIVIDE: no divide-by-zero, returns BLANK) ----------
+Service Level % =
+DIVIDE ( [Handled Within SL], [Calls Handled] )
+
+Abandon Rate % =
+DIVIDE ( [Calls Abandoned], [Calls Offered] )
+
+-- Weighted ASA (never average an average)
+ASA Sec =
+DIVIDE (
+    SUMX ( fact_queue_interval, fact_queue_interval[avg_speed_answer_sec] * fact_queue_interval[calls_offered] ),
+    [Calls Offered]
+)
+
+AHT Min =
+DIVIDE (
+    SUMX ( fact_queue_interval, fact_queue_interval[aht_sec] * fact_queue_interval[calls_handled] ),
+    [Calls Handled]
+) / 60
+
+-- ---------- Staffing (from the agent-day fact) ----------
+Staffed Hours = SUM ( fact_agent_day[staffed_sec] ) / 3600
+
+Occupancy % =
+DIVIDE (
+    SUM ( fact_agent_day[talk_sec_total] ) + SUM ( fact_agent_day[hold_sec_total] ) + SUM ( fact_agent_day[acw_sec_total] ),
+    SUM ( fact_agent_day[staffed_sec] )
+)
+
+FCR % =
+DIVIDE ( SUM ( fact_agent_day[fcr_resolved_count] ), SUM ( fact_agent_day[calls_handled] ) )
+
+CSAT Avg =
+DIVIDE (
+    SUMX ( fact_agent_day, fact_agent_day[csat_avg] * fact_agent_day[csat_responses] ),
+    SUM ( fact_agent_day[csat_responses] )
+)
+
+-- ---------- Time intelligence ----------
+Calls Offered PM =            -- previous month
+CALCULATE ( [Calls Offered], PREVIOUSMONTH ( 'Date'[Date] ) )
+
+Service Level % PY Month =
+CALCULATE ( [Service Level %], PREVIOUSMONTH ( 'Date'[Date] ) )
+
+Offered MoM Δ % =
+VAR Cur = [Calls Offered]
+VAR Prev = [Calls Offered PM]
+RETURN DIVIDE ( Cur - Prev, Prev )
+
+Calls Offered 7D Avg =
+AVERAGEX (
+    DATESINPERIOD ( 'Date'[Date], MAX ( 'Date'[Date] ), -7, DAY ),
+    [Calls Offered]
+)
+
+-- ---------- Ranking / Pareto ----------
+Agent AHT Rank =
+RANKX ( ALLSELECTED ( dim_agent[agent_name] ), [AHT Min], , ASC, DENSE )
+
+-- Cumulative share of calls handled, for a Pareto view by agent
+Agent Handled Pareto % =
+VAR Cur = [Calls Handled]
+RETURN
+DIVIDE (
+    SUMX (
+        FILTER ( ALLSELECTED ( dim_agent[agent_name] ), [Calls Handled] >= Cur ),
+        [Calls Handled]
+    ),
+    CALCULATE ( [Calls Handled], ALLSELECTED ( dim_agent[agent_name] ) )
+)
+
+-- ---------- Conditional formatting ----------
+-- Traffic-light on Service Level vs the 80% target
+SL Color =
+VAR SL = [Service Level %]
+RETURN
+    SWITCH (
+        TRUE(),
+        ISBLANK ( SL ), "#6B7280",
+        SL >= 0.80, "#34D399",   -- green (on target)
+        SL >= 0.72, "#FBBF24",   -- amber (watch)
+        "#F87171"                -- red (action)
+    )
+
+Abandon Color =
+VAR A = [Abandon Rate %]
+RETURN SWITCH ( TRUE(), A <= 0.05, "#34D399", A <= 0.08, "#FBBF24", "#F87171" )
+
+-- ---------- Dynamic titles ----------
+Overview Title =
+"Contact Center | " &
+COALESCE ( SELECTEDVALUE ( dim_queue[queue_name] ), "All Queues" ) &
+" | " & FORMAT ( MAX ( 'Date'[Date] ), "mmm yyyy" )

@@ -1,0 +1,6 @@
+queue_id,queue_name,service_level_target_pct,asa_target_sec,aht_target_sec,abandon_target_pct
+Q1,Customer Care,80,20,320,5.0
+Q2,Technical Support,80,20,480,5.0
+Q3,Billing,80,20,300,5.0
+Q4,Retention,80,20,540,5.0
+Q5,VIP Desk,80,20,300,5.0

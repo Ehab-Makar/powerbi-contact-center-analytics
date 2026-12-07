@@ -1,0 +1,10 @@
+# Power BI local settings and cache
+*.pbix.local
+*.pbit.local
+.local/
+~$*
+# OS noise
+.DS_Store
+Thumbs.db
+# Optional: keep large binaries out (uncomment if you add .pbix)
+# *.pbix
